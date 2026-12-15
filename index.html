@@ -258,8 +258,8 @@ const MEALS = [
   { key:"dinner",   label:"晚餐",   emoji:"🍽️", type:"basic" },
   { key:"muscle",   label:"燃肌餐", emoji:"💪", type:"muscle", locs:["中科廚房","逢甲享奇雞","其他"] },
   { key:"preorder", label:"預訂餐", emoji:"📦", type:"preorder" },
-  { key:"rotate15a", label:"15A輪動", emoji:"🚚", type:"preorder", price:110 },
-  { key:"pg",       label:"PG櫃",   emoji:"🏬", type:"basic", locs:["中科廚房","逢甲享奇雞","站前享時蔬","其他"] }
+  { key:"rotate15a", label:"15A輪動", emoji:"🚚", type:"preorder", price:110, locs:["中科廚房","逢甲享奇雞","站前享時蔬","其他"] },
+  { key:"pg",       label:"PG櫃",   emoji:"🏬", type:"basic", locs:["中科廚房","逢甲享奇雞","站前享時蔬","其他"], multi:true }
 ];
 
 // 製作地點（建全 2026-12-16 msg44386）：有 locs 的餐別必填；選「其他」要填文字
@@ -294,8 +294,36 @@ function missingLocs(){
     const sel = document.querySelector(`[data-meal="${meta.key}"][data-k="loc"]`);
     if (sel) sel.classList.toggle('need', !v);
     if (!v) miss.push(meta.label);
+    if (meta.multi && segOn(meta.key)){
+      const k2 = meta.key + '2';
+      const v2 = readLoc(k2);
+      const sel2 = document.querySelector(`[data-meal="${k2}"][data-k="loc"]`);
+      if (sel2) sel2.classList.toggle('need', !v2);
+      if (!v2) miss.push(meta.label + '第2段');
+    }
   });
   return miss;
+}
+// PG櫃「＋」多一段製作地點／餐數／營業額（建全 2026-12-16 msg44399·最多加一段）
+function segOn(k){
+  const el = document.querySelector(`.seg2[data-seg-of="${k}"]`);
+  return !!el && el.style.display !== 'none';
+}
+function segNum(k, f){
+  return parseInt(document.querySelector(`[data-meal="${k}"][data-k="${f}"]`)?.value || "0", 10);
+}
+function setSeg(k, on){
+  const el = document.querySelector(`.seg2[data-seg-of="${k}"]`);
+  const add = document.querySelector(`.seg-add[data-meal="${k}"]`);
+  if (!el || !add) return;
+  el.style.display = on ? '' : 'none';
+  add.style.display = on ? 'none' : '';
+  if (!on){
+    el.querySelectorAll('input').forEach(i => i.value = '');
+    el.querySelectorAll('select').forEach(x => { x.value = ''; x.classList.remove('need'); });
+    syncLocOther(k + '2');
+  }
+  recalc();
 }
 
 // preorder 型餐別的單價（各餐別可自帶 price，未帶則沿用預訂餐單價）
@@ -582,6 +610,8 @@ function renderMeals(){
   host.querySelectorAll('input[data-k="locOther"]').forEach(inp =>
     inp.addEventListener('input', validate)
   );
+  host.querySelectorAll('.seg-add').forEach(b => b.addEventListener('click', ()=> setSeg(b.dataset.meal, true)));
+  host.querySelectorAll('.seg-del').forEach(b => b.addEventListener('click', ()=> setSeg(b.dataset.meal, false)));
   // Wire 預訂餐 pencil override → uses custom modal with number keyboard
   host.querySelectorAll('.amount-override').forEach(btn =>
     btn.addEventListener('click', ()=>{
@@ -615,7 +645,7 @@ function renderMealFields(m){
   }
   if (m.type === 'preorder'){
     return `
-      <div class="small" style="margin-bottom:6px">單價 $${mealPrice(m)} / 餐（可手動修正）</div>
+      <div class="small" style="margin-bottom:6px">單價 $${mealPrice(m)} / 餐（可手動修正）</div>${locFieldHtml(m)}
       <div class="row"><label>餐數</label><input type="number" min="0" data-meal="${m.key}" data-k="count" placeholder="0"></div>
       <div class="row">
         <label>營業額</label>
@@ -627,9 +657,18 @@ function renderMealFields(m){
     `;
   }
   // basic
+  const k2 = m.key + '2';
+  const seg2 = !m.multi ? '' : `
+    <div class="seg2" data-seg-of="${m.key}" style="display:none;border-top:1px dashed var(--line);margin-top:8px;padding-top:8px">
+      <div class="small" style="margin-bottom:6px">第 2 段</div>${locFieldHtml({ key:k2, locs:m.locs })}
+      <div class="row"><label>餐數</label><input type="number" min="0" data-meal="${k2}" data-k="count" placeholder="0"></div>
+      <div class="row"><label>營業額</label><input type="number" min="0" data-meal="${k2}" data-k="amount" placeholder="0"></div>
+      <div style="text-align:right"><button type="button" class="ot-toggle seg-del" data-meal="${m.key}">－ 刪除第 2 段</button></div>
+    </div>
+    <div><button type="button" class="ot-toggle seg-add" data-meal="${m.key}">＋ 再加一段製作地點</button></div>`;
   return `${locFieldHtml(m)}
     <div class="row"><label>餐數</label><input type="number" min="0" data-meal="${m.key}" data-k="count" placeholder="0"></div>
-    <div class="row"><label>營業額</label><input type="number" min="0" data-meal="${m.key}" data-k="amount" placeholder="0"></div>
+    <div class="row"><label>營業額</label><input type="number" min="0" data-meal="${m.key}" data-k="amount" placeholder="0"></div>${seg2}
   `;
 }
 
@@ -912,6 +951,7 @@ function recalc(){
     const cnt = parseInt(document.querySelector(`[data-meal="${k}"][data-k="count"]`).value || "0", 10);
     total += amt;
     totalCount += cnt;
+    if (segOn(k)){ total += segNum(k + '2', 'amount'); totalCount += segNum(k + '2', 'count'); }
   });
   dayTotal = total;
   document.getElementById('daySum').textContent = fmtNT(total);
@@ -1155,6 +1195,28 @@ function startEditRecord(item){
     const tile = document.querySelector(`.meal-tile[data-key="${me.key}"]`);
     if (!tile) return;
     tile.classList.add('on');
+    if (me.segments && me.segments.length > 1){
+      const restoreLoc = (k, loc) => {
+        const sel = document.querySelector(`[data-meal="${k}"][data-k="loc"]`);
+        if (!sel || !loc) return;
+        if (loc.startsWith('其他：')){
+          sel.value = '其他';
+          const t = document.querySelector(`[data-meal="${k}"][data-k="locOther"]`);
+          if (t) t.value = loc.slice(3);
+        } else sel.value = loc;
+        syncLocOther(k);
+      };
+      setSeg(me.key, true);
+      [me.key, me.key + '2'].forEach((k, i) => {
+        const sg = me.segments[i] || {};
+        restoreLoc(k, sg.location);
+        const cI = document.querySelector(`[data-meal="${k}"][data-k="count"]`);
+        const aI = document.querySelector(`[data-meal="${k}"][data-k="amount"]`);
+        if (cI) cI.value = sg.count || 0;
+        if (aI) aI.value = sg.amount || 0;
+      });
+      return;
+    }
     if (me.location){
       const sel = document.querySelector(`[data-meal="${me.key}"][data-k="loc"]`);
       if (sel){
@@ -1245,6 +1307,13 @@ function collect(){
       entry.large = parseInt(document.querySelector(`[data-meal="${k}"][data-k="large"]`)?.value || "0", 10);
     }
     if (meta.locs) entry.location = readLoc(k) || '';
+    if (meta.multi && segOn(k)){
+      const s2 = { location: readLoc(k + '2') || '', count: segNum(k + '2', 'count'), amount: segNum(k + '2', 'amount') };
+      entry.segments = [{ location: entry.location, count, amount }, s2];
+      entry.count = count + s2.count;
+      entry.amount = amount + s2.amount;
+      entry.location = entry.segments.map(x => x.location).join('、');
+    }
     meals.push(entry);
   });
   const persons = [];
@@ -1283,6 +1352,11 @@ function collect(){
   };
 }
 
+// 回報文字用：「其他：xxx」→「xxx（其他）」，避免兩個冒號
+function fmtLoc(loc){
+  loc = String(loc || '');
+  return loc.startsWith('其他：') ? (loc.slice(3) + '（其他）') : loc;
+}
 function buildText(d){
   const lines = [];
   lines.push('日期：' + d.date);
@@ -1296,7 +1370,16 @@ function buildText(d){
   const validMeals = d.meals.filter(m => (m.count || 0) > 0 || (m.amount || 0) > 0);
   validMeals.forEach(m => {
     lines.push('【' + (m.emoji || '') + ' ' + m.label + '】');
-    if (m.location) lines.push('製作地點：' + m.location);
+    if (m.segments && m.segments.length > 1){
+      m.segments.forEach((sg, i) => {
+        lines.push((i + 1) + '. 製作地點：' + fmtLoc(sg.location));
+        lines.push('　餐數：' + sg.count + '／營業額：' + sg.amount);
+      });
+      lines.push('合計餐數：' + m.count);
+      lines.push('合計營業額：' + m.amount);
+      return;
+    }
+    if (m.location) lines.push('製作地點：' + fmtLoc(m.location));
     if (m.type === 'muscle'){
       lines.push('小：' + (m.small || 0) + ' / 大：' + (m.large || 0));
     }
